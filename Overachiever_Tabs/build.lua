@@ -609,8 +609,7 @@ function Overachiever.BuildNewTab(name, text, watermark, helptip, loadFunc, filt
   tab:SetScript("OnClick", tabOnClick)
   if (not tabs) then
     tabs = {}
-    hooksecurefunc("AchievementFrameBaseTab_OnClick", tabUnselect)
-    hooksecurefunc("AchievementFrameComparisonTab_OnClick", tabUnselect)
+    hooksecurefunc("AchievementFrame_UpdateTabs", tabUnselect)
     orig_compheader_OnShow = AchievementFrameComparisonHeader:GetScript("OnShow")
     AchievementFrameComparisonHeader:SetScript("OnShow", compheader_OnShow)
     hooksecurefunc("AchievementButton_OnLoad", post_AchievementButton_OnLoad)
