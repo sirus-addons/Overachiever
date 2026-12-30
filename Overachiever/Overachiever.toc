@@ -1,8 +1,9 @@
-## Interface: 30300
+## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: Overachiever
 ## Version: 0.56
-## Author: Tuhljin
-## Notes: |@Version: 2@|Tools and tweaks to make the lives of players seeking Achievements a little bit easier.
+## Author: Sirus
+## Notes: Tools and tweaks to make the lives of players seeking Achievements a little bit easier.
 ## SavedVariables: Overachiever_Settings, Overachiever_CharVars_Default
 ## SavedVariablesPerCharacter: Overachiever_CharVars, Overachiever_CharVars_Consumed
 ## OptionalDeps: LibBabble-Zone-3.0, LibBabble-Inventory-3.0

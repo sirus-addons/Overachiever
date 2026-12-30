@@ -147,14 +147,14 @@ end
 function Overachiever.ExamineAchievementTip(tooltip, link)
   if ( tooltip:NumLines() > 0 and (Overachiever_Settings.Tooltip_ShowProgress or
        Overachiever_Settings.Tooltip_ShowProgress_Other or Overachiever_Settings.Tooltip_ShowID) ) then
-    local _, _, id = strfind(link, "achievement:(.+):")
+    local _, _, id = strfind(link, "achievement:(%d+:[^:]*):")
     if (id) then
       PlayerGUID = PlayerGUID or strsub(UnitGUID("player"), 3)
       local GUID
       id, GUID = strsplit(":", id);
       if (Overachiever.DEBUG_NoPlayerGUID) then  GUID = "NotMe";  end
       id = tonumber(id)
-      if (id) then
+      if (id and GetAchievementInfo(id)) then
         spaced, lLineText = nil, nil
         local progresscompleted
         if ( (PlayerGUID == GUID and Overachiever_Settings.Tooltip_ShowProgress) or

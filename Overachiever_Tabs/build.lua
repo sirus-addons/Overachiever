@@ -93,9 +93,9 @@ end
 
 local function displayAchievement(button, frame, achievement, index, selectionID)
 -- This function is based on AchievementButton_DisplayAchievement, with only a few alterations as needed.
-  local id, name, points, completed, month, day, year, description, flags, icon, rewardText
+  local id, name, points, completed, month, day, year, description, flags, icon, rewardText, isGuild, earned, earnedBy
   if (achievement) then
-    id, name, points, completed, month, day, year, description, flags, icon, rewardText = GetAchievementInfo(achievement);
+    id, name, points, completed, month, day, year, description, flags, icon, rewardText, isGuild, earned, earnedBy = GetAchievementInfo(achievement);
   end
   if ( not id ) then
     button:Hide();
@@ -130,17 +130,23 @@ local function displayAchievement(button, frame, achievement, index, selectionID
     else
       button.shield.icon:SetTexture([[Interface\AchievementFrame\UI-Achievement-Shields-NoPoints]]);
     end
+    button.shield.id = id
+    if (isGuild) then
+      button.shield.points:Show()
+      button.shield.wasEarnedByMe, button.shield.earnedBy = nil, nil
+    else
+      button.shield.wasEarnedByMe = not (completed and not earned)
+      button.shield.earnedBy = earnedBy
+    end
     button.description:SetText(description);
     button.hiddenDescription:SetText(description);
     button.numLines = ceil(button.hiddenDescription:GetHeight() / ACHIEVEMENTUI_FONTHEIGHT);
     button.icon.texture:SetTexture(icon);
-    if ( completed and (not button.completed or button.saturatedStyle ~= saturatedStyle) ) then
+    if (completed or earned) then
       button.completed = true;
-      button.dateCompleted:SetText(string.format(SHORTDATE, day, month, year));
+      button.dateCompleted:SetText(FormatShortDate(day, month, year));
       button.dateCompleted:Show();
-      button:Saturate();
-    elseif ( completed ) then
-      button.dateCompleted:SetText(string.format(SHORTDATE, day, month, year));
+      if (button.saturatedStyle ~= saturatedStyle) then  button:Saturate();  end
     else
       button.completed = nil;
       button.dateCompleted:Hide();
@@ -205,7 +211,7 @@ local function displayAchievement(button, frame, achievement, index, selectionID
     else
       button:Expand(height);
     end
-    if ( not completed and isCachedInUI(id) ) then
+    if ( (not completed or (not earned and not isGuild)) and isCachedInUI(id) ) then
       button.tracked:Show();
     end
   elseif ( button.selected ) then
@@ -271,10 +277,10 @@ do
       sort(list)  -- ID already given in the table, so default sort can handle this.
       return
     end
-    local _, id, name, points, month, day, year, num
+    local _, id, name, points, completed, month, day, year, num
     for i=1,#list do
       id = list[i]
-      _, name, points, _, month, day, year = GetAchievementInfo(id)
+      _, name, points, completed, month, day, year = GetAchievementInfo(id)
       if (name == nil) then
         error("nil value found while sorting: ID="..tostring(id))
       end
@@ -286,7 +292,7 @@ do
         keyNum[id] = nil
       end
       if (mode == 1) then
-        keyDate[id] = month and (year * 10000 + month * 100 + day) or nil
+        keyDate[id] = completed and year and month and day and (year * 10000 + month * 100 + day) or nil
       elseif (mode == 2) then
         keyPts[id] = points
       end
@@ -431,6 +437,11 @@ local function tabUnselect()
   end
 end
 
+local comparisonPortrait
+local function resetComparisonPortrait()
+  comparisonPortrait:Hide()
+end
+
 local function tabOnClick(self, button)
   -- Don't play sound when this is a silentDisplay or Overachiever.OpenTab_frame call.
   if (button) then  PlaySound("igCharacterInfoTab");  end
@@ -440,8 +451,16 @@ local function tabOnClick(self, button)
     self.flash:Hide()
   end
 
+  if AchievementFrameComparison:IsVisible() and not comparisonPortrait:IsShown() then
+    SetAchievementComparisonPortrait(comparisonPortrait)
+    comparisonPortrait:Show()
+  end
+
+  if (AchievementFrame.selectedTab == 2 or AchievementFrame.selectedTab == 3) then
+    AchievementFrameBaseTab_OnClick(1)
+  end
   tabselected = self.frame
-  AchievementFrame.searchResults:Hide()
+  AchievementFrame.SearchResults:Hide()
   AchievementFrame_ShowSubFrame(self.frame, LeftFrame)
   LeftFrame.label:SetText(self:GetText())
   AchievementFrameWaterMark:SetTexture(self.watermark)
@@ -468,12 +487,6 @@ local function silentDisplay(button)
       tabOnClick(frame.tab)
     end
   end
-end
-
-local orig_compheader_OnShow
-local function compheader_OnShow(...)
-  -- Prevent comparison portrait from reverting to player's when you switch tabs while comparing achievements:
-  if (not tabselected) then  orig_compheader_OnShow(...);  end
 end
 
 local function achbtnOnClick(self, button)
@@ -516,20 +529,6 @@ local function achbtnOnClick(self, button)
   updateAchievementsList(frame)
 end
 
-local redir_btn_tinsert
-local function post_AchievementButton_OnLoad(self)
-  if (redir_btn_tinsert) then
-    self:SetScript("OnClick", achbtnOnClick)
-    tinsert(redir_btn_tinsert, self);
-    -- Undo the last addition to the table normally used (we don't want our buttons listed there):
-    tremove(AchievementFrameAchievements.buttons);
-    
-    if ( not ACHIEVEMENTUI_FONTHEIGHT ) then
-      local _, fontHeight = self.description:GetFont();
-      ACHIEVEMENTUI_FONTHEIGHT = fontHeight;
-    end
-  end
-end
 
 local function ListFrame_OnShow(self)
   self.panel:Show()
@@ -610,9 +609,12 @@ function Overachiever.BuildNewTab(name, text, watermark, helptip, loadFunc, filt
   if (not tabs) then
     tabs = {}
     hooksecurefunc("AchievementFrame_UpdateTabs", tabUnselect)
-    orig_compheader_OnShow = AchievementFrameComparisonHeader:GetScript("OnShow")
-    AchievementFrameComparisonHeader:SetScript("OnShow", compheader_OnShow)
-    hooksecurefunc("AchievementButton_OnLoad", post_AchievementButton_OnLoad)
+    comparisonPortrait = AchievementFrameComparisonHeader:CreateTexture(nil, "BACKGROUND", nil, 1)
+    comparisonPortrait:SetAllPoints(AchievementFrameComparisonHeaderPortrait)
+    comparisonPortrait:SetTexCoord(AchievementFrameComparisonHeaderPortrait:GetTexCoord())
+    comparisonPortrait:Hide()
+    hooksecurefunc("AchievementFrameComparison_SetUnit", resetComparisonPortrait)
+    AchievementFrame:HookScript("OnHide", resetComparisonPortrait)
     hooksecurefunc("AchievementFrameAchievements_ForceUpdate", forceUpdate_all)
   end
   tabs[#(tabs)+1] = tab
@@ -621,10 +623,14 @@ function Overachiever.BuildNewTab(name, text, watermark, helptip, loadFunc, filt
 
   scrollframe.update = function() updateAchievementsList(frame) end;  -- Needed in this fashion for HybridScrollFrame_SetOffset calls.
   _G[name.."ContainerScrollBarBG"]:Show()
-  frame.buttons = {}
-  redir_btn_tinsert = frame.buttons
   HybridScrollFrame_CreateButtons(scrollframe, "AchievementTemplate", 0, -2);
-  redir_btn_tinsert = nil
+  frame.buttons = scrollframe.buttons
+  for _,button in ipairs(frame.buttons) do
+    button:SetScript("OnClick", achbtnOnClick)
+  end
+  if (not ACHIEVEMENTUI_FONTHEIGHT and frame.buttons[1]) then
+    ACHIEVEMENTUI_FONTHEIGHT = select(2, frame.buttons[1].description:GetFont())
+  end
   Overachiever.UI_HookAchButtons(frame.buttons, scrollbar)
 
   local panel = CreateFrame("Frame", nil, LeftFrame)
@@ -694,19 +700,12 @@ end
 
 local function LeftFrame_OnEvent_CRITERIA_UPDATE()
   if (not AchievementFrame:IsVisible()) then  return;  end
-  if tabs then
-    for k,tab in ipairs(tabs) do
-      local frame = tab.frame
-      if ( frame.selection and tabselected == frame ) then
-        -- Based on part of AchievementFrameAchievements_OnEvent.
-        local id = AchievementFrameAchievementsObjectives.id;
-        local button = AchievementFrameAchievementsObjectives:GetParent();
-        AchievementFrameAchievementsObjectives.id = nil;
-        AchievementButton_DisplayObjectives(button, id, button.completed);
-        updateAchievementsList(frame)
-        return; -- This only needs to happen once, no matter which frame it is that's currently shown.
-      end
-    end
+  local frame = tabselected
+  if (not frame or not frame:IsShown()) then  return;  end
+  if (frame.AchList_criteria) then  frame.AchList_sorted = nil;  end
+  if (frame.selection or frame.AchList_criteria) then
+    AchievementFrameAchievementsObjectives.id = nil
+    updateAchievementsList(frame)
   end
 end
 
@@ -756,14 +755,14 @@ do
 
       v.AchFilters = v.AchFilters or {}
       local AchFilters = v.AchFilters
-      if (AchFilters["AchievementFrameAchievements"]) then
+      if (AchievementFrameFilters[AchFilters["AchievementFrameAchievements"]]) then
         AchievementFrame_SetFilter(AchFilters["AchievementFrameAchievements"])
       end
       if (tabs) then
         local name
         for k,tab in ipairs(tabs) do
           name = tab.frame:GetName()
-          if (AchFilters[name]) then  FilterByTab[tab.frame] = AchFilters[name];  end
+          if (AchievementFrameFilters[AchFilters[name]]) then  FilterByTab[tab.frame] = AchFilters[name];  end
           if (tab.loadFunc) then
             tab.loadFunc(v, oldver)
             tab.loadFunc = nil

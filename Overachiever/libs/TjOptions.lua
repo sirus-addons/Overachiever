@@ -723,6 +723,7 @@ if (not TjOptions or TjOptions.Version < THIS_VERSION) then
     end
 
     local panel = CreateFrame("Frame")
+    panel:Hide()
     panel.name = name
     panel.parent = parent
     panel.okay = funcOkay
@@ -755,6 +756,7 @@ if (not TjOptions or TjOptions.Version < THIS_VERSION) then
     end
 
     local panel = CreateFrame("Frame")
+    panel:Hide()
     panel.name = name
     panel.parent = parent
     panel.SetDefaultPanel = SetDefaultPanel

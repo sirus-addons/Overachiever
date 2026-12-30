@@ -497,13 +497,13 @@ local function Refresh_Add(...)
         if (complete) then
           nextid, complete = GetNextAchievement(id)
           if (nextid) then
-            local name = GetAchievementCriteriaInfo(id, crit)
-            while (complete and GetAchievementCriteriaInfo(nextid, crit) == name) do
+            local name = crit and crit <= GetAchievementNumCriteria(id) and GetAchievementCriteriaInfo(id, crit)
+            while (name and nextid and complete and crit <= GetAchievementNumCriteria(nextid) and GetAchievementCriteriaInfo(nextid, crit) == name) do
             -- Find first incomplete achievement in the chain that has this criteria:
               id = nextid
               nextid, complete = GetNextAchievement(id)
             end
-            if (nextid and GetAchievementCriteriaInfo(nextid, crit) == name) then
+            if (name and nextid and crit <= GetAchievementNumCriteria(nextid) and GetAchievementCriteriaInfo(nextid, crit) == name) then
               id = nextid
             end
           end
@@ -602,7 +602,7 @@ local function Refresh(self)
       end
 
     else
-      Refresh_Add(Overachiever.ExploreZoneIDLookup(zone), ACHID_ZONE_NUMQUESTS[zone], ACHID_ZONE_MISC[zone])
+      Refresh_Add(Overachiever.GetZoneAchievement(zone), ACHID_ZONE_NUMQUESTS[zone], ACHID_ZONE_MISC[zone])
       -- Also look for instance achievements for an instance you're near if we can look it up easily (since many zones
       -- have subzones with the instance name when you're near the instance entrance and some instance entrances are
       -- actually in their own "zone" using the instance's zone name):
@@ -650,10 +650,12 @@ local function Refresh(self)
     frame.AchList_criteria = critlist
   end
   for id,v in pairs(suggested) do
-    count = count + 1
-    list[count] = id
-    if (v ~= true) then
-      critlist[id] = v
+    if (GetAchievementInfo(id)) then
+      count = count + 1
+      list[count] = id
+      if (v ~= true and v <= GetAchievementNumCriteria(id)) then
+        critlist[id] = v
+      end
     end
   end
 
@@ -747,6 +749,12 @@ do
     for n,z in ipairs(tab) do  suggested[z] = true;  end  -- Already localized so no need for LBZ here.
   end
   zonetab = nil
+  for _,mapID in ipairs(GetAreaMaps() or {}) do
+    local info = C_Map.GetMapInfo(mapID)
+    if (info and info.mapType == 3 and info.name and info.name ~= "") then
+      suggested[info.name] = true
+    end
+  end
   -- Add instances for which we have suggestions:
   local function addtolist(list, ...)
     local tab

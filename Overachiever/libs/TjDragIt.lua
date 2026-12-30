@@ -57,7 +57,7 @@
 --
 
 
-local THIS_VERSION = 0.9
+local THIS_VERSION = 0.91
 
 if (not TjDragIt or TjDragIt.Version < THIS_VERSION) then
   TjDragIt = TjDragIt or {}
@@ -71,6 +71,26 @@ if (not TjDragIt or TjDragIt.Version < THIS_VERSION) then
 
   local hookedMouse, hookedOnShow = TjDragIt.hookedMouse, TjDragIt.hookedOnShow
 
+  local original = {}
+
+  local function remember(frame)
+    if (not original[frame]) then
+      original[frame] = { movable = not not frame:IsMovable(), mouse = not not frame:IsMouseEnabled(),
+                          clamped = not not frame:IsClampedToScreen(), parent = parents[frame] }
+    end
+  end
+
+  local function restore(frame)
+    local saved = original[frame]
+    if (not saved) then  return;  end
+    if (saved.button) then  frame:StopMovingOrSizing();  end
+    frame:SetMovable(saved.movable)
+    frame:EnableMouse(saved.mouse)
+    frame:SetClampedToScreen(saved.clamped)
+    parents[frame] = saved.parent
+    original[frame] = nil
+  end
+
   local function savePosition(frame, tab)
     local obj
     tab.point, obj, tab.relativePoint, tab.x, tab.y = frame:GetPoint()
@@ -83,16 +103,20 @@ if (not TjDragIt or TjDragIt.Version < THIS_VERSION) then
   end
 
   local function MouseDown(frame, button)
+    if (not original[frame]) then  return;  end
     frame = parents[frame] or frame
-    if ( frame:IsMovable() and ((not buttons[frame] and button == "LeftButton") or
+    if ( original[frame] and frame:IsMovable() and ((not buttons[frame] and button == "LeftButton") or
          (buttons[frame] and buttons[frame][button])) ) then
       frame:StartMoving()
+      original[frame].button = button
     end
   end
 
   local function MouseUp(frame, button)
+    if (not original[frame]) then  return;  end
     frame = parents[frame] or frame
-    if ((not buttons[frame] and button == "LeftButton") or (buttons[frame] and buttons[frame][button])) then
+    if (original[frame] and original[frame].button == button) then
+      original[frame].button = nil
       frame:StopMovingOrSizing()
       local tab = saveTabs[frame]
       if (tab) then  savePosition(frame, tab)  end
@@ -127,11 +151,13 @@ if (not TjDragIt or TjDragIt.Version < THIS_VERSION) then
        hookedMouse = {}
        TjDragIt.hookedMouse = hookedMouse
     end
+    remember(frame)
     frame:SetMovable(true)
     local child
     for i=1,select("#", ...) do
       child = select(i, ...)
       if (child) then
+        remember(child)
         child:SetMovable(true)
         child:SetClampedToScreen(false)
         child:EnableMouse(true)
@@ -156,11 +182,11 @@ if (not TjDragIt or TjDragIt.Version < THIS_VERSION) then
   end
 
   function TjDragIt.DisableDragging(frame, ...)
-    frame:SetMovable(false)
+    restore(frame)
     local child
     for i=1,select("#", ...) do
       child = select(i, ...)
-      if (child) then  child:SetMovable(false);  end
+      if (child) then  restore(child);  end
     end
   end
 

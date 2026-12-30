@@ -16,9 +16,16 @@ local TradeSkillLookup = setmetatable({}, { __index = function(self, tradeName)
     local id, ctype, spell, _
     for ach in pairs(list) do
       id = OVERACHIEVER_ACHID[ach]
-      for i=1,GetAchievementNumCriteria(id) do
+      local count = GetAchievementNumCriteria(id)
+      while count == 0 do
+        local previous = GetPreviousAchievement(id)
+        if (not previous or previous == id) then  break;  end
+        id = previous
+        count = GetAchievementNumCriteria(id)
+      end
+      for i=1,count do
         _, ctype, _, _, _, _, _, spell = GetAchievementCriteriaInfo(id, i)
-        if (ctype == 29) then
+        if (ctype == 29 and spell and spell > 0) then
           lookup[spell] = lookup[spell] or {}
           lookup[spell][id] = i
         end
@@ -35,15 +42,17 @@ local incomplete = {}
 local events = CreateFrame("Frame")
 events:RegisterEvent("CRITERIA_UPDATE")
 events:RegisterEvent("ACHIEVEMENT_EARNED")
-events:SetScript("OnEvent", function()  wipe(incomplete);  end)
 
 local function GetRecipeSpellID(index)
+  local recipe = C_TradeSkillUI.GetRecipeIDForIndex(index)
+  if (recipe and recipe > 0) then  return recipe;  end
   local link = GetTradeSkillRecipeLink(index)
-  return link and tonumber(strmatch(link, "enchant:(%d+)"))
+  return link and tonumber(strmatch(link, "enchant:(%d+)") or strmatch(link, "spell:(%d+)"))
 end
 
 local function TradeSkillCheck(tradeName, spell, getList)
-  local lookup = TradeSkillLookup[tradeName][spell]
+  local recipes = TradeSkillLookup[tradeName]
+  local lookup = recipes and recipes[spell]
   if (lookup) then
     local list = incomplete[spell]
     if (not list) then
@@ -133,8 +142,9 @@ end
 -- ---------- Support for other addons: ----------
 
 -- Skillet:
-if (Skillet) then
-  local lilsparkys = not not Skillet.version:find("LS")
+if (Skillet and Skillet.AddRecipeSorter and Skillet.AddPreButtonShowCallback and
+    Skillet.GetExtraItemDetailText and Skillet.GetRecipeNamePrefix) then
+  local lilsparkys = Skillet.SkillButton_OnEnter and tostring(Skillet.version):find("LS")
 
   local function sortByAchRequired(tradeName, a, b)
 -- This groups recipes that are required by the same number of achievements together. Each group is ordered according
@@ -296,7 +306,7 @@ if (Skillet) then
 end
 
 -- Advanced Trade Skill Window:
-if (ATSWFrame) then
+if (ATSWFrame and ATSWFrame_Update) then
 
   function skillButtonOnEnter(self, _, calledByExamine)
     currentButton = self
@@ -355,7 +365,8 @@ if (ATSWFrame) then
 end
 
 -- Producer:
-if (Producer) then
+if (Producer and Producer.CraftFrame and Producer.CraftFrame.AddTradeSkillLines and
+    Producer.CraftFrame.RegisterTradeSkillChanger) then
 
   local function producer_achievementClick(id)
     if (IsShiftKeyDown()) then
@@ -446,13 +457,15 @@ if (ExamineTradeSkillUI == nil) then
     local tradeName = LBI[GetTradeSkillLine()]
     if (TradeSkillLookup[tradeName]) then
       -- Find icons that should be displayed:
-      local skillOffset = FauxScrollFrame_GetOffset(TradeSkillListScrollFrame)
-      local skillName, skillType, spell
-      for i=1,TRADE_SKILLS_DISPLAYED do
-        skillName, skillType = GetTradeSkillInfo(i + skillOffset)
-        spell = skillName and skillType ~= "header" and GetRecipeSpellID(i + skillOffset)
+      local first = TradeSkillFilterBar:IsShown() and 2 or 1
+      for i=first,TRADE_SKILLS_DISPLAYED do
+        local button = _G["TradeSkillSkill"..i]
+        local index = button and button:IsShown() and button:GetID()
+        local skillName, skillType
+        if (index and index > 0) then  skillName, skillType = GetTradeSkillInfo(index);  end
+        local spell = skillName and skillType ~= "header" and skillType ~= "subheader" and GetRecipeSpellID(index)
         if (spell and TradeSkillCheck(tradeName, spell)) then
-          local icon = GetIcon( _G["TradeSkillSkill"..i] )
+          local icon = GetIcon(button)
           icon:Show()
           highlights[icon]:Show()
           icon.spell = spell
@@ -466,5 +479,29 @@ if (ExamineTradeSkillUI == nil) then
     end
   end
 
-  hooksecurefunc("TradeSkillFrame_Update", ExamineTradeSkillUI)
+  if (TradeSkillFrame_Update) then
+    hooksecurefunc("TradeSkillFrame_Update", ExamineTradeSkillUI)
+    if (TradeSkillFrame:IsShown()) then  ExamineTradeSkillUI();  end
+  else
+    events:RegisterEvent("ADDON_LOADED")
+  end
 end
+
+events:RegisterEvent("TRADE_SKILL_CLOSE")
+events:SetScript("OnEvent", function(self, event, addon)
+  if (event == "ADDON_LOADED") then
+    if (addon == "Blizzard_TradeSkillUI") then
+      self:UnregisterEvent("ADDON_LOADED")
+      hooksecurefunc("TradeSkillFrame_Update", ExamineTradeSkillUI)
+      if (TradeSkillFrame:IsShown()) then  ExamineTradeSkillUI();  end
+    end
+  elseif (event == "TRADE_SKILL_CLOSE") then
+    currentButton = nil
+  else
+    wipe(incomplete)
+    if (event == "ACHIEVEMENT_EARNED") then  wipe(TradeSkillLookup);  end
+    if (TradeSkillFrame and TradeSkillFrame:IsVisible() or ATSWFrame and ATSWFrame:IsVisible()) then
+      ExamineTradeSkillUI()
+    end
+  end
+end)

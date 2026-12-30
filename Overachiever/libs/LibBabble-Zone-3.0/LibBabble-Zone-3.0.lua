@@ -8,7 +8,7 @@ License: MIT
 ]]
 
 local MAJOR_VERSION = "LibBabble-Zone-3.0"
-local MINOR_VERSION = 90000 + tonumber(("$Rev: 275 $"):match("%d+"))
+local MINOR_VERSION = 91000 + tonumber(("$Rev: 275 $"):match("%d+"))
 
 if not LibStub then error(MAJOR_VERSION .. " requires LibStub.") end
 local lib = LibStub("LibBabble-3.0"):New(MAJOR_VERSION, MINOR_VERSION)
@@ -61,6 +61,7 @@ lib:SetBaseTranslations {
 	["Crystalsong Forest"] = "Crystalsong Forest",
 	["Crystal Spine"] = "Crystal Spine",
 	Dalaran = "Dalaran",
+	Underbelly = "Underbelly",
 	["Dalaran Arena"] = "Dalaran Arena",
 	["Dalaran Sewers"] = "Dalaran Sewers",
 	["Darkmoon Faire"] = "Darkmoon Faire",
@@ -1691,6 +1692,7 @@ elseif GAME_LOCALE == "ruRU" then
 	["Crystalsong Forest"] = "Лес Хрустальной Песни",
 	["Crystal Spine"] = "Хрустальное поле",
 	Dalaran = "Даларан",
+	Underbelly = "Клоака",
 	["Dalaran Arena"] = "Арена Даларана",
 	["Dalaran Sewers"] = "Арена Даларана",
 	["Darkmoon Faire"] = "Ярмарка Новолуния",

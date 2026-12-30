@@ -33,7 +33,7 @@ local function findCriteria(id, pattern)
   local critString, foundCrit
   for i=1,GetAchievementNumCriteria(id) do
     critString = GetAchievementCriteriaInfo(id, i)
-    foundCrit = strfind(strlower(critString), pattern, 1, true)
+    foundCrit = critString and strfind(strlower(critString), pattern, 1, true)
     if (foundCrit) then  return true;  end
   end
 end

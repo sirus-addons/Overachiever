@@ -24,7 +24,7 @@ local function SortDrop_OnSelect(self, value)
   frame:ForceUpdate(true)
 end
 
-local function OnLoad(v, oldver)
+local function OnLoad(v)
   VARS = v
   sortdrop:SetSelectedValue(VARS.WatchSort or 0)
 
@@ -34,12 +34,13 @@ local function OnLoad(v, oldver)
   VARS.WatchLists_Realms[THIS_REALM][THIS_PC] = VARS.WatchLists_Realms[THIS_REALM][THIS_PC] or {}
   VARS.WatchLists_General = VARS.WatchLists_General or {}
   VARS.WatchLists = VARS.WatchLists or {}
-  if (not VARS.WatchedList) then
-    VARS.WatchedList = 0
-  elseif (oldver == nil) then  -- If prior to v0.56 (which introduced version tracking for these settings):
+  if (type(VARS.WatchedList) == "table") then
     for id in pairs(VARS.WatchedList) do  -- Migrate to new table:
       VARS.WatchLists_General[id] = true
     end
+    VARS.WatchedList = 0
+  elseif (VARS.WatchedList ~= 0 and VARS.WatchedList ~= 1 and
+          (type(VARS.WatchedList) ~= "string" or type(VARS.WatchLists[VARS.WatchedList]) ~= "table")) then
     VARS.WatchedList = 0
   end
 
@@ -130,8 +131,10 @@ function Refresh()
   local list, count = frame.AchList, 0
   wipe(list)
   for id in pairs(CurrentWatchList) do
-    count = count + 1
-    list[count] = id
+    if (type(id) == "number" and GetAchievementInfo(id)) then
+      count = count + 1
+      list[count] = id
+    end
   end
   Overachiever_WatchFrameContainerScrollBar:SetValue(0)
   frame:ForceUpdate(true)
@@ -175,8 +178,8 @@ function frame.SetAchWatchList(id, add)
   end
 end
 
-hooksecurefunc("AchievementButton_OnClick", function(self, ignoreModifiers)
-  if (not ignoreModifiers and IsAltKeyDown()) then  frame.SetAchWatchList(self.id, true);  end
+hooksecurefunc("AchievementButton_OnClick", function(self, button, down, ignoreModifiers)
+  if (self.id and not ignoreModifiers and IsAltKeyDown()) then  frame.SetAchWatchList(self.id, true);  end
 end)
 
 
@@ -201,11 +204,17 @@ local function TjPopupHelper_EditBoxOnEnterPressed(self, ...)
 -- function should help prune redundant code (a problem you can see in spades if you examine FrameXML\StaticPopup.lua).
 -- To use, set this function to be your popup dialog's EditBoxOnEnterPressed value. Then, use OnAccept as normal.
 	local frame = self:GetParent()
-	if (frame.button1:IsEnabled() == 0) then  return;  end  -- Don't proceed if the button is disabled.
+	local enabled = frame.button1:IsEnabled()
+	if (not enabled or enabled == 0) then  return;  end
 	local OnAccept = StaticPopupDialogs[frame.which].OnAccept
 	local ret = OnAccept(frame, ...)
 	frame:Hide()
 	return ret
+end
+
+local function NewListName(box)
+	local name = strtrim(box:GetText())
+	if (name ~= "" and VARS.WatchLists[name] == nil and strsub(name, 1, 2) ~= "~^") then  return name;  end
 end
 
 StaticPopupDialogs["OVERACHIEVER_WATCH_NEWLIST"] = {
@@ -215,7 +224,8 @@ StaticPopupDialogs["OVERACHIEVER_WATCH_NEWLIST"] = {
 	hasEditBox = 1,
 	enterClicksFirstButton = 1,
 	OnAccept = function(self)
-		local name = strtrim(self.editBox:GetText())
+		local name = NewListName(self.editBox)
+		if (not name) then  return;  end
 		VARS.WatchLists[name] = {}
 		tinsert(listdrop_menu, {  text = name, value = name, tooltipTitle = name, Overachiever_list = VARS.WatchLists[name]  })
 		tinsert(deflistdrop_menu, {  text = name, value = name, tooltipTitle = name, Overachiever_list = VARS.WatchLists[name]  })
@@ -237,9 +247,8 @@ StaticPopupDialogs["OVERACHIEVER_WATCH_NEWLIST"] = {
 	end,
 	EditBoxOnTextChanged = function (self)
 		local parent = self:GetParent()
-		local name = strtrim(parent.editBox:GetText())
 		-- Disallow strings that are empty, have already been used, or start with characters reserved for our character-specific indicator:
-		if (name == "" or VARS.WatchLists[name] or strsub(name, 1, 2) == "~^") then
+		if (not NewListName(self)) then
 			parent.button1:Disable()
 		else
 			parent.button1:Enable()

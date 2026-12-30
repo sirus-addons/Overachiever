@@ -35,7 +35,7 @@
 --
 
 
-local THIS_VERSION = 0.05
+local THIS_VERSION = 0.06
 
 if (not TjBagWatch or TjBagWatch.Version < THIS_VERSION) then
   TjBagWatch = TjBagWatch or {}
@@ -85,10 +85,10 @@ if (not TjBagWatch or TjBagWatch.Version < THIS_VERSION) then
       local _, num, link, itemID, total
       for i=1,GetContainerNumSlots(bagID) do
         _, num, _, _, _, _, link = GetContainerItemInfo(bagID, i)
-        if (link) then
-          _, _, itemID = strfind(link, "item:(%d+)")
-          itemID = tonumber(itemID)
-          tab[itemID] = (tab[itemID] or 0) + num
+        if (type(link) == "string" and num and num > 0) then
+          local id = link:match("|Hitem:([^:|]+)") or link:match("^item:([^:|]+)")
+          itemID = id and id:match("^%d+$") and tonumber(id)
+          if (itemID and itemID > 0) then  tab[itemID] = (tab[itemID] or 0) + num;  end
         end
       end
       -- Compare to number of these items previously in the bag:

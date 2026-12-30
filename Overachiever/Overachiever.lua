@@ -91,6 +91,7 @@ local function getSelectedAchievement(ignoreTab, ignoreFilter)
       return AchievementFrameAchievements.selection
     end
     local id = AchievementFrameAchievements.selection
+    if (not id) then  return;  end
     local _, _, _, complete = GetAchievementInfo(id)
     if ((complete and ACHIEVEMENTUI_SELECTEDFILTER == AchievementFrame_GetCategoryNumAchievements_Complete) or
         (not complete and ACHIEVEMENTUI_SELECTEDFILTER == AchievementFrame_GetCategoryNumAchievements_Incomplete)) then
@@ -134,6 +135,7 @@ local function isAchievementInUI(id, checkNext)
     end
   end
   local cat = GetAchievementCategory(id)
+  if (not cat) then  return;  end
   for i=1,numAchievementsInCategory(cat) do
     if (GetAchievementInfo(cat, i) == id) then  return true;  end
   end
@@ -182,8 +184,8 @@ do
     local id, ret, anyFound
     for i=1,numAchievementsInCategory(category) do
       id, ret = get_arg1_argN(argnum, GetAchievementInfo(category, i))
-      if (anyCase) then  ret = strlower(ret);  end
-      if ( strfind(ret, pattern, 1, true) ) then
+      if (anyCase and ret) then  ret = strlower(ret);  end
+      if (ret and strfind(ret, pattern, 1, true)) then
         if (getAll) then
           found[#(found) + 1] = id;
           anyFound = true
@@ -204,8 +206,8 @@ do
     local ret, anyFound
     for i,id in ipairs(tab) do
       ret = select(argnum, GetAchievementInfo(id))
-      if (anyCase) then  ret = strlower(ret);  end
-      if ( strfind(ret, pattern, 1, true) ) then
+      if (anyCase and ret) then  ret = strlower(ret);  end
+      if (ret and strfind(ret, pattern, 1, true)) then
         if (getAll) then
           found[#(found) + 1] = id;
           anyFound = true
@@ -283,13 +285,13 @@ end
 
 
 local function canTrackAchievement(id, allowCompleted)
-  if ( GetNumTrackedAchievements() < WATCHFRAME_MAXACHIEVEMENTS and
-       (allowCompleted or not select(4, GetAchievementInfo(id))) ) then
-    return true
-  end
+  if (not id or GetNumTrackedAchievements() >= MAX_TRACKED_ACHIEVEMENTS) then  return;  end
+  local known, _, _, complete, _, _, _, _, _, _, _, guild, earned = GetAchievementInfo(id)
+  return known and not earned and not (guild and complete) and (allowCompleted or not complete)
 end
 
 local function setTracking(id, allowCompleted)
+  if (id and IsTrackedAchievement(id)) then  return true;  end
   if (canTrackAchievement(id, allowCompleted)) then
     AddTrackedAchievement(id)
     if (AchievementFrameAchievements_ForceUpdate) then
@@ -313,20 +315,32 @@ do
     for i,c in ipairs(CATEGORIES_ALL) do
       catlookup[c] = true
     end
-    ALL_ACHIEVEMENTS = {}
+    local results = {}
     local gap, i, size, id = 0, 0, 0
     repeat
       i = i + 1
       id = GetAchievementInfo(i)
       if (id) then
         gap = 0
-        if (catlookup[GetAchievementCategory(id)]) then  size = size + 1; ALL_ACHIEVEMENTS[size] = id;  end
+        if (catlookup[GetAchievementCategory(id)]) then  size = size + 1; results[size] = id;  end
       else
         gap = gap + 1
       end
+      if (i % 128 == 0) then  Overachiever.YieldIfBusy();  end
     until (gap > 10000)
-    catlookup = nil
-    return ALL_ACHIEVEMENTS
+    local added = {}
+    for _,category in ipairs(CATEGORIES_ALL) do
+      for index=1,GetCategoryNumAchievements(category) do
+        id = GetAchievementInfo(category, index)
+        if (id and id > i and not added[id]) then
+          results[#results+1] = id
+          added[id] = true
+        end
+      end
+      Overachiever.YieldIfBusy()
+    end
+    ALL_ACHIEVEMENTS = results
+    return results
   end
 end
 
@@ -342,7 +356,7 @@ local function BuildCriteriaLookupTab(...)
 
       for arg=1,num,3 do
         a, tab, savenum = select(arg, ...)
-        if (critType == a) then
+        if (critType == a and assetID) then
           if (tab[assetID]) then
             local v = tab[assetID]
             if (type(v) == "table") then
@@ -402,11 +416,43 @@ end
 -- DRAGGABLE FRAMES
 ---------------------
 
-local orig_AchievementFrame_area
+local orig_AchievementFrame_area, orig_AchievementFrame_layout, addedSpecialFrame
+
+local function SetAchFrameAttribute(key, value)
+  local attr = "UIPanelLayout-"..key
+  orig_AchievementFrame_layout = orig_AchievementFrame_layout or {}
+  if (not orig_AchievementFrame_layout[attr]) then
+    orig_AchievementFrame_layout[attr] = { AchievementFrame:GetAttribute(attr) }
+  end
+  AchievementFrame:SetAttribute(attr, value)
+end
+
+local function AddSpecialFrame()
+  for _, name in ipairs(UISpecialFrames) do
+    if (name == "AchievementFrame") then  return;  end
+  end
+  tinsert(UISpecialFrames, "AchievementFrame")
+  addedSpecialFrame = true
+end
+
+local function RestoreAchFrameLayout()
+  if (orig_AchievementFrame_layout) then
+    for attr, saved in pairs(orig_AchievementFrame_layout) do
+      AchievementFrame:SetAttribute(attr, saved[1])
+    end
+    orig_AchievementFrame_layout, orig_AchievementFrame_area = nil, nil
+  end
+  if (addedSpecialFrame) then
+    for i, name in ipairs(UISpecialFrames) do
+      if (name == "AchievementFrame") then  tremove(UISpecialFrames, i);  break;  end
+    end
+    addedSpecialFrame = nil
+  end
+end
 
 local function RestoreAchFrameArea()
   if (orig_AchievementFrame_area) then
-    AchievementFrame:SetAttribute("UIPanelLayout-area", orig_AchievementFrame_area);
+    SetAchFrameAttribute("area", orig_AchievementFrame_area)
     orig_AchievementFrame_area = nil
   end
 end
@@ -440,15 +486,15 @@ local function CheckDraggable_AchFrame(self, key, val, clicked, LoadPos)
           Overachiever_CharVars.Pos_AchievementFrame = Overachiever_CharVars_Default and Overachiever_CharVars_Default.Pos_AchievementFrame or {}
         end
         TjDragIt.EnablePositionSaving(AchievementFrame, Overachiever_CharVars.Pos_AchievementFrame, LoadPos)
-        AchievementFrame:SetAttribute("UIPanelLayout-enabled", false);
+        SetAchFrameAttribute("enabled", false)
+        AddSpecialFrame()
         MadeDragSave_AchFrame = true
       end
     elseif (MadeDragSave_AchFrame) then
       TjDragIt.DisablePositionSaving(AchievementFrame)
-      AchievementFrame:SetAttribute("UIPanelLayout-enabled", true);
       MadeDragSave_AchFrame = nil
     end
-    if (not Overachiever_Settings.DragSave_AchFrame) then  RestoreAchFrameArea();  end
+    if (not Overachiever_Settings.DragSave_AchFrame) then  RestoreAchFrameLayout();  end
   end
 end
 
@@ -465,7 +511,7 @@ local function AchievementUI_FirstShown_post()
 end
 
 local function AchievementUI_FirstShown()
-  if (AchievementUI_WasShown) then  return;  end
+  if (AchievementUI_WasShown or not OptionsPanel) then  return;  end
   AchievementUI_WasShown = true
   -- Delayed call to AchievementUI_FirstShown_post() - let everything else process first:
   Overachiever.MainFrame:Show()
@@ -478,6 +524,7 @@ end
 hooksecurefunc("ChatFrame_OnHyperlinkShow", function(self, link)
   if (strsub(link, 1, 11) == "achievement") then
     local id, done = tonumber((strsplit(":", strsub(link, 13))))
+    if (not id or not GetAchievementInfo(id)) then  return;  end
     if (IsControlKeyDown()) then
       openToAchievement(id, true)
       done = true
@@ -499,13 +546,15 @@ end)
 
 local function TrackerBlockOnEnter(module, block)
   local button = block.HeaderButton
+  local link = block.id and GetAchievementLink(block.id)
+  if (not button or not link or not button:GetCenter()) then  return;  end
   GameTooltip:SetOwner(button, "ANCHOR_NONE")
   if (button:GetCenter() > UIParent:GetWidth() / 3) then
     GameTooltip:SetPoint("TOPRIGHT", button, "TOPLEFT", -2, 0)
   else
     GameTooltip:SetPoint("TOPLEFT", button, "TOPRIGHT", 2, 0)
   end
-  GameTooltip:SetHyperlink( GetAchievementLink(block.id) )
+  GameTooltip:SetHyperlink(link)
 end
 
 local function TrackerBlockOnLeave(module, block)
@@ -539,17 +588,22 @@ end
 
 local AutoTrackedAch_explore
 
+function Overachiever.GetZoneAchievement(zone)
+  if (not zone or zone == "") then  return;  end
+  local id = Overachiever.ExploreZoneIDLookup(zone)
+  if (id and GetAchievementInfo(id)) then  return id;  end
+  if (CATEGORIES_EXPLOREZONES) then
+    return getAchievementID(CATEGORIES_EXPLOREZONES, ACHINFO_NAME, zone, true)
+  end
+end
+
 local function AutoTrackCheck_Explore(noClearing)
 -- noClearing will evaluate to true when called through TjOptions since it passes an object for this first arg.
   if (Overachiever_Settings.Explore_AutoTrack) then
     Overachiever.MainFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     local id
     if (not IsInInstance()) then
-      local zone = GetRealZoneText()
-      if (zone and zone ~= "") then
-        id = Overachiever.ExploreZoneIDLookup(zone) or
-             getAchievementID(CATEGORIES_EXPLOREZONES, ACHINFO_NAME, zone, true)
-      end
+      id = Overachiever.GetZoneAchievement(GetRealZoneText())
     end
     if (id) then
       local tracked
@@ -747,21 +801,19 @@ function Overachiever.OnEvent(self, event, arg1, ...)
     OptionsPanel, oldver = Overachiever.CreateOptions(THIS_TITLE, BuildCriteriaLookupTab_check, AutoTrackCheck_Explore, CheckDraggable_AchFrame)
     Overachiever.CreateOptions = nil
 
+    local def, settings = Overachiever.DefaultSettings, Overachiever_Settings
     if (oldver and oldver ~= THIS_VERSION) then
-      Overachiever_Settings.Version = THIS_VERSION
-      local def, settings = Overachiever.DefaultSettings, Overachiever_Settings
+      settings.Version = THIS_VERSION
       -- Remove options no longer in this version:
       for k,v in pairs(settings) do
         if (def[k] == nil) then  settings[k] = nil;  end
       end
-      -- Add options new to this version, set to default:
-      for k,v in pairs(def) do
-        if (settings[k] == nil) then  settings[k] = v;  end
-      end
-
       if ((tonumber(oldver) or 0) < 0.40 and Overachiever_CharVars_Default) then
         Overachiever_CharVars_Default.Pos_AchievementWatchFrame = nil
       end
+    end
+    for k,v in pairs(def) do
+      if (settings[k] == nil) then  settings[k] = v;  end
     end
 
     if (Overachiever_CharVars) then
@@ -772,6 +824,7 @@ function Overachiever.OnEvent(self, event, arg1, ...)
       Overachiever_CharVars = {};
     end
     Overachiever_CharVars.Version = THIS_VERSION
+    if (AchievementFrame and AchievementFrame:IsShown()) then  AchievementUI_FirstShown();  end
 
     AutoTrackCheck_Explore(true)
 
@@ -794,7 +847,7 @@ function Overachiever.OnEvent(self, event, arg1, ...)
 
   elseif (event == "TRACKED_ACHIEVEMENT_UPDATE") then
     local criteriaID, elapsed, duration = ...
-    if (duration and elapsed < duration) then
+    if (arg1 and duration and elapsed and elapsed < duration) then
       Overachiever.RecentReminders[arg1] = time()
       if (Overachiever_Settings.Tracker_AutoTimer and
           not setTracking(arg1) and AutoTrackedAch_explore and IsTrackedAchievement(AutoTrackedAch_explore)) then
@@ -811,25 +864,25 @@ function Overachiever.OnEvent(self, event, arg1, ...)
     Overachiever.MainFrame:UnregisterEvent("ADDON_LOADED")
     
     -- Add "series" tooltip to default achievement buttons:
-    Overachiever.UI_HookAchButtons(AchievementFrameAchievements.buttons, AchievementFrameAchievementsContainerScrollBar)
-
-    -- Allow closing frame with Escape even when UIPanelLayout-enabled is set to false:
-    tinsert(UISpecialFrames, "AchievementFrame")
+    Overachiever.UI_HookAchButtons(AchievementFrameAchievementsContainer.buttons, AchievementFrameAchievementsContainerScrollBar)
 
     -- Make main achievement UI draggable:
     -- - Prevent UIParent.lua from seeing area field (or it'll do things that mess up making the frame draggable).
     if (Overachiever_Settings and Overachiever_Settings.DragSave_AchFrame) then
-      local layout = UIPanelWindows["AchievementFrame"]
-      orig_AchievementFrame_area = layout.area
-      AchievementFrame:SetAttribute("UIPanelLayout-defined", true)
-      for k, v in pairs(layout) do
-        if (k ~= "area") then  AchievementFrame:SetAttribute("UIPanelLayout-"..k, v);  end
+      local layout = UIPanelWindows and UIPanelWindows["AchievementFrame"]
+      if (layout and not AchievementFrame:GetAttribute("UIPanelLayout-defined")) then
+        orig_AchievementFrame_area = layout.area
+        SetAchFrameAttribute("defined", true)
+        for k, v in pairs(layout) do
+          if (k ~= "area") then  SetAchFrameAttribute(k, v);  end
+        end
+        SetAchFrameAttribute("enabled", true)
       end
-      AchievementFrame:SetAttribute("UIPanelLayout-enabled", true)
     end
     -- - Hook the first OnShow call to complete this. (Not done now in case saved variables aren't ready or the frame
     --   isn't showing right away.)
     AchievementFrame:HookScript("OnShow", AchievementUI_FirstShown)
+    if (AchievementFrame:IsShown()) then  AchievementUI_FirstShown();  end
 
   elseif (event == "PLAYER_LOGOUT") then
     if (Overachiever_CharVars and Overachiever_CharVars.Pos_AchievementFrame) then
@@ -1013,3 +1066,6 @@ Overachiever.MainFrame:RegisterEvent("PLAYER_LOGOUT")
 
 Overachiever.MainFrame:SetScript("OnEvent", Overachiever.OnEvent)
 Overachiever.MainFrame:SetScript("OnUpdate", AchievementUI_FirstShown_post)
+if (IsAddOnLoaded("Blizzard_AchievementUI")) then
+  Overachiever.OnEvent(Overachiever.MainFrame, "ADDON_LOADED", "Blizzard_AchievementUI")
+end
